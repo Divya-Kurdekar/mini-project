@@ -89,50 +89,52 @@ initialize_database()
 # ==========================================
 
 def add_assignment_column():
-    """
-    The required complaint columns were already
-    migrated from SQLite to Neon PostgreSQL.
-
-    Do not recreate or alter migrated tables here.
-    """
 
     connection = get_db_connection()
 
     try:
-        columns = connection.execute("""
-            SELECT column_name
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'complaints'
-        """).fetchall()
+        cursor = connection.cursor()
+
+        # Get existing columns from the complaints table.
+        cursor.execute("PRAGMA table_info(complaints)")
 
         existing_columns = {
-            row["column_name"] for row in columns
+            row["name"]
+            for row in cursor.fetchall()
         }
 
+        # Required columns for complaint assignment and location.
         required_columns = {
-            "assigned_to",
-            "district_name",
-            "district_code",
-            "taluk_name",
-            "subdistrict_code"
+            "assigned_to": "INTEGER",
+            "district_name": "TEXT",
+            "district_code": "TEXT",
+            "taluk_name": "TEXT",
+            "subdistrict_code": "TEXT"
         }
 
-        missing_columns = required_columns - existing_columns
+        # Add only columns that are missing.
+        for column_name, column_type in required_columns.items():
 
-        if missing_columns:
-            raise RuntimeError(
-                "Missing complaint columns in Neon: "
-                + ", ".join(sorted(missing_columns))
-            )
+            if column_name not in existing_columns:
 
-        print("PostgreSQL complaint schema verified.")
+                cursor.execute(
+                    f'ALTER TABLE complaints '
+                    f'ADD COLUMN "{column_name}" {column_type}'
+                )
+
+                print(f"Added missing column: {column_name}")
+
+        connection.commit()
+
+        print("SQLite complaint schema verified successfully.")
+
+    except sqlite3.Error:
+        connection.rollback
+        raise
 
     finally:
         connection.close()
 
-
-add_assignment_column()
 
 
 
@@ -765,6 +767,17 @@ def login():
             user["password_hash"],
             password
         ):
+            print("LOGIN DEBUG:")
+            print("Email received:", email)
+            print("Selected role:", selected_role)
+            print("Account found:", user is not None)
+
+        if user:
+            print("Stored account role:", user["role"])
+            print(
+        "Password matches:",
+        check_password_hash(user["password_hash"], password)
+    )
 
             if user["role"] != selected_role:
 
